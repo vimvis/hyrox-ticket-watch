@@ -343,7 +343,7 @@ export async function scrapeHyroxTicketAvailability(
               ? await inspectPreciseCheckoutStatus(checkoutUrl, option, matchedVivenuTicket)
               : null;
 
-          if (preciseObservation) {
+          if (preciseObservation && preciseObservation.status !== "unknown") {
             return {
               ticketOptionId: option.id,
               ...preciseObservation,
