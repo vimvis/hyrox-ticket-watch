@@ -1,5 +1,13 @@
 import type { TicketOption } from "@/lib/types";
 
+export type VivenuEventMetadata = {
+  id: string;
+  name: string;
+  location: string | null;
+  startDate: string | null;
+  endDate: string | null;
+};
+
 export type VivenuTicket = {
   id: string;
   name: string;
@@ -147,6 +155,52 @@ export function extractVivenuTicketsFromNextData(nextDataJson: string) {
     return Array.from(deduped.values());
   } catch {
     return [];
+  }
+}
+
+function walkForEventMetadata(value: unknown): VivenuEventMetadata | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = walkForEventMetadata(item);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+
+  if (
+    typeof record._id === "string" &&
+    typeof record.name === "string" &&
+    typeof record.sellerId === "string" &&
+    Array.isArray(record.tickets)
+  ) {
+    const loc = record.location as Record<string, unknown> | null | undefined;
+    return {
+      id: record._id,
+      name: record.name,
+      location: loc && typeof loc.name === "string" ? loc.name : null,
+      startDate: typeof record.start === "string" ? record.start : null,
+      endDate: typeof record.end === "string" ? record.end : null,
+    };
+  }
+
+  for (const entry of Object.values(record)) {
+    const found = walkForEventMetadata(entry);
+    if (found) return found;
+  }
+
+  return null;
+}
+
+export function extractVivenuEventMetadataFromNextData(nextDataJson: string): VivenuEventMetadata | null {
+  try {
+    const parsed = JSON.parse(nextDataJson) as unknown;
+    return walkForEventMetadata(parsed);
+  } catch {
+    return null;
   }
 }
 

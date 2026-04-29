@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { hashSync } from "bcryptjs";
-import type { AppUser, EventSummary, Watcher, WatcherWithOption } from "@/lib/types";
+import type { AppUser, EventSummary, TicketOption, Watcher, WatcherWithOption } from "@/lib/types";
 import { hyroxIncheonEvent, hyroxIncheonTicketOptions } from "@/lib/hyrox-config";
 
-const ticketOptions = hyroxIncheonTicketOptions;
+const ticketOptions: TicketOption[] = [...hyroxIncheonTicketOptions];
 const events: EventSummary[] = [hyroxIncheonEvent];
 
 const users: AppUser[] = [
@@ -11,6 +11,7 @@ const users: AppUser[] = [
     id: "user-demo",
     email: "member@ticketwatch.kr",
     name: "Demo Member",
+    phone: "01012345678",
     createdAt: new Date("2026-03-19T00:00:00.000Z").toISOString(),
   },
 ];
@@ -63,6 +64,13 @@ export function getWatchers(userId?: string): WatcherWithOption[] {
     }));
 }
 
+export function getAllActiveWatchers(): WatcherWithOption[] {
+  return watchers.map((watcher) => ({
+    ...watcher,
+    ticketOption: ticketOptions.find((option) => option.id === watcher.ticketOptionId)!,
+  }));
+}
+
 export function addWatcher(input: { userId: string; ticketOptionId: string }) {
   const exists = watchers.find(
     (watcher) =>
@@ -87,11 +95,12 @@ export function addWatcher(input: { userId: string; ticketOptionId: string }) {
   return watcher;
 }
 
-export function createUser(input: { email: string; name?: string; passwordHash: string }) {
+export function createUser(input: { email: string; name?: string; phone?: string; passwordHash: string }) {
   const user: AppUser = {
     id: randomUUID(),
     email: input.email,
     name: input.name ?? null,
+    phone: input.phone ?? null,
     createdAt: new Date().toISOString(),
   };
 
@@ -159,4 +168,50 @@ export function createNotification(input: {
   notifications.unshift(record);
 
   return record;
+}
+
+export function createEventWithOptions(input: {
+  slug: string;
+  name: string;
+  location: string | null;
+  eventUrl: string;
+  ticketUrl: string;
+  startDate: string | null;
+  endDate: string | null;
+  ticketOptions: Omit<TicketOption, "id" | "eventId" | "eventName">[];
+}): EventSummary {
+  const existingEvent = events.find((e) => e.slug === input.slug);
+  if (existingEvent) {
+    return existingEvent;
+  }
+
+  const eventId = randomUUID();
+  const newOptions: TicketOption[] = input.ticketOptions.map((opt) => ({
+    ...opt,
+    id: randomUUID(),
+    eventId,
+    eventName: input.name,
+  }));
+
+  const event: EventSummary = {
+    id: eventId,
+    slug: input.slug,
+    name: input.name,
+    location: input.location ?? "",
+    eventUrl: input.eventUrl,
+    ticketUrl: input.ticketUrl,
+    ticketOptions: newOptions,
+  };
+
+  ticketOptions.push(...newOptions);
+  events.unshift(event);
+
+  return event;
+}
+
+export function removeWatcher(watcherId: string, userId: string): boolean {
+  const index = watchers.findIndex((w) => w.id === watcherId && w.userId === userId);
+  if (index === -1) return false;
+  watchers.splice(index, 1);
+  return true;
 }

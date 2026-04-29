@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/jobs/run-monitor", "schedule": "0 0,3,6,9,12 * * *" }
+  ]
+}

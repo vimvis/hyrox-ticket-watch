@@ -4,13 +4,16 @@ import type { EventSummary, TicketOption, TicketStatus, WatcherWithOption } from
 import { hasDatabaseUrl } from "@/lib/env";
 import {
   addWatcher as addMockWatcher,
+  createEventWithOptions as createMockEventWithOptions,
   createNotification as createMockNotification,
   createUser as createMockUser,
   findUserByEmail as findMockUserByEmail,
   findUserById as findMockUserById,
+  getAllActiveWatchers as getAllMockActiveWatchers,
   getEvents as getMockEvents,
   getStoredPasswordHash as getMockStoredPasswordHash,
   getWatchers as getMockWatchers,
+  removeWatcher as removeMockWatcher,
   updateWatcherStatus as updateMockWatcherStatus,
 } from "@/lib/mock-store";
 import { getPrismaClient } from "@/lib/prisma";
@@ -18,6 +21,7 @@ import { getPrismaClient } from "@/lib/prisma";
 type CreateUserInput = {
   email: string;
   name?: string;
+  phone?: string;
   passwordHash: string;
 };
 
@@ -152,6 +156,39 @@ export async function getEvents() {
   };
 }
 
+export async function getAllActiveWatchers() {
+  if (!hasDatabaseUrl()) {
+    return {
+      mode: "mock" as const,
+      items: getAllMockActiveWatchers(),
+    };
+  }
+
+  const prisma = getPrismaClient();
+
+  if (!prisma) {
+    return {
+      mode: "mock" as const,
+      items: getAllMockActiveWatchers(),
+    };
+  }
+
+  const records = await prisma.ticketWatcher.findMany({
+    where: { isActive: true },
+    include: {
+      ticketOption: {
+        include: { event: true },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return {
+    mode: "database" as const,
+    items: records.map(mapWatcherRecord),
+  };
+}
+
 export async function getWatchers(userId: string) {
   if (!hasDatabaseUrl()) {
     return {
@@ -257,6 +294,7 @@ export async function createUser(input: CreateUserInput) {
     data: {
       email: input.email,
       name: input.name,
+      phone: input.phone,
       passwordHash: input.passwordHash,
     },
   });
@@ -267,6 +305,7 @@ export async function createUser(input: CreateUserInput) {
       id: user.id,
       email: user.email,
       name: user.name,
+      phone: (user as { phone?: string | null }).phone ?? null,
       createdAt: user.createdAt.toISOString(),
     },
   };
@@ -295,6 +334,7 @@ export async function findUserByEmail(email: string) {
     id: user.id,
     email: user.email,
     name: user.name,
+    phone: (user as { phone?: string | null }).phone ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -322,6 +362,7 @@ export async function findUserById(userId: string) {
     id: user.id,
     email: user.email,
     name: user.name,
+    phone: (user as { phone?: string | null }).phone ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -425,5 +466,97 @@ export async function createNotification(input: CreateNotificationInput) {
       status: notification.status,
       sentAt: notification.sentAt?.toISOString() ?? null,
     },
+  };
+}
+
+type CreateEventWithOptionsInput = {
+  slug: string;
+  name: string;
+  location: string | null;
+  eventUrl: string;
+  ticketUrl: string;
+  startDate: string | null;
+  endDate: string | null;
+  ticketOptions: Omit<TicketOption, "id" | "eventId" | "eventName">[];
+};
+
+export async function createEventWithOptions(input: CreateEventWithOptionsInput) {
+  if (!hasDatabaseUrl()) {
+    return {
+      mode: "mock" as const,
+      item: createMockEventWithOptions(input),
+    };
+  }
+
+  const prisma = getPrismaClient();
+
+  if (!prisma) {
+    return {
+      mode: "mock" as const,
+      item: createMockEventWithOptions(input),
+    };
+  }
+
+  const event = await prisma.event.upsert({
+    where: { slug: input.slug },
+    update: {},
+    create: {
+      slug: input.slug,
+      name: input.name,
+      location: input.location,
+      eventUrl: input.eventUrl,
+      ticketUrl: input.ticketUrl,
+      startDate: input.startDate ? new Date(input.startDate) : null,
+      endDate: input.endDate ? new Date(input.endDate) : null,
+      ticketOptions: {
+        createMany: {
+          data: input.ticketOptions.map((opt) => ({
+            eventDate: new Date(opt.eventDate),
+            weekdayLabel: opt.weekdayLabel,
+            divisionCode: opt.divisionCode,
+            divisionName: opt.divisionName,
+            categoryCode: opt.categoryCode,
+            categoryName: opt.categoryName,
+            displayLabel: opt.displayLabel,
+            sourceSelector: opt.sourceSelector ?? undefined,
+          })),
+          skipDuplicates: true,
+        },
+      },
+    },
+    include: { ticketOptions: { where: { isActive: true } } },
+  });
+
+  return {
+    mode: "database" as const,
+    item: mapEventRecord(event),
+  };
+}
+
+export async function removeWatcher(watcherId: string, userId: string) {
+  if (!hasDatabaseUrl()) {
+    return {
+      mode: "mock" as const,
+      ok: removeMockWatcher(watcherId, userId),
+    };
+  }
+
+  const prisma = getPrismaClient();
+
+  if (!prisma) {
+    return {
+      mode: "mock" as const,
+      ok: removeMockWatcher(watcherId, userId),
+    };
+  }
+
+  const updated = await prisma.ticketWatcher.updateMany({
+    where: { id: watcherId, userId },
+    data: { isActive: false },
+  });
+
+  return {
+    mode: "database" as const,
+    ok: updated.count > 0,
   };
 }

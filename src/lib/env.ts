@@ -25,3 +25,23 @@ export function getHyroxMonitorTimeoutMs() {
 export function getHyroxMonitorUrlOverride() {
   return process.env.HYROX_MONITOR_URL_OVERRIDE?.trim() || null;
 }
+
+export function hasSolapiCredentials() {
+  return Boolean(process.env.SOLAPI_API_KEY && process.env.SOLAPI_API_SECRET);
+}
+
+export function getSolapiApiKey() {
+  return process.env.SOLAPI_API_KEY?.trim() ?? "";
+}
+
+export function getSolapiApiSecret() {
+  return process.env.SOLAPI_API_SECRET?.trim() ?? "";
+}
+
+export function getKakaoPfId() {
+  return process.env.KAKAO_PFID?.trim() ?? "";
+}
+
+export function getKakaoTemplateId() {
+  return process.env.KAKAO_TEMPLATE_ID?.trim() ?? "";
+}

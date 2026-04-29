@@ -79,6 +79,7 @@ export default function Home() {
   const [email, setEmail] = useState("member@ticketwatch.kr");
   const [password, setPassword] = useState("password123");
   const [name, setName] = useState("Demo Member");
+  const [phone, setPhone] = useState("");
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(null);
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [watchers, setWatchers] = useState<WatcherItem[]>([]);
@@ -86,6 +87,7 @@ export default function Home() {
   const [timeline, setTimeline] = useState<TimelineItem[]>(defaultTimeline);
   const [feedback, setFeedback] = useState("로그인 후 관심 티켓을 저장해 보세요.");
   const [busy, setBusy] = useState(false);
+  const [eventUrl, setEventUrl] = useState("");
 
   const loadEvents = useEffectEvent(async () => {
     const response = await fetch("/api/events", { cache: "no-store" });
@@ -95,8 +97,9 @@ export default function Home() {
     setSelectedOptionId((current) => current || nextEvents[0]?.ticketOptions[0]?.id || "");
   });
 
-  async function loadWatchers(userId: string) {
-    const response = await fetch(`/api/watchers?userId=${userId}`, { cache: "no-store" });
+  async function loadWatchers() {
+    const response = await fetch("/api/watchers", { cache: "no-store" });
+    if (!response.ok) return;
     const data = await response.json();
     setWatchers(data.items as WatcherItem[]);
   }
@@ -112,7 +115,7 @@ export default function Home() {
 
     const data = await response.json();
     setSessionUser(data.user);
-    await loadWatchers(data.user.id);
+    await loadWatchers();
   });
 
   useEffect(() => {
@@ -134,6 +137,7 @@ export default function Home() {
             email,
             password,
             name,
+            phone: phone.replace(/[^0-9]/g, "") || undefined,
           };
 
     const response = await fetch(endpoint, {
@@ -150,7 +154,7 @@ export default function Home() {
     }
 
     setSessionUser(data.user);
-    await loadWatchers(data.user.id);
+    await loadWatchers();
     setTimeline((current) => [
       {
         time: "방금",
@@ -173,10 +177,7 @@ export default function Home() {
     const response = await fetch("/api/watchers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        userId: sessionUser.id,
-        ticketOptionId: selectedOptionId,
-      }),
+      body: JSON.stringify({ ticketOptionId: selectedOptionId }),
     });
     const data = await response.json();
 
@@ -186,7 +187,7 @@ export default function Home() {
       return;
     }
 
-    await loadWatchers(sessionUser.id);
+    await loadWatchers();
 
     const pickedOption = events
       .flatMap((item) => item.ticketOptions)
@@ -220,7 +221,7 @@ export default function Home() {
     setFeedback("모니터링 테스트를 실행했습니다.");
 
     if (sessionUser) {
-      await loadWatchers(sessionUser.id);
+      await loadWatchers();
     }
 
     setBusy(false);
@@ -231,6 +232,55 @@ export default function Home() {
     setSessionUser(null);
     setWatchers([]);
     setFeedback("로그아웃되었습니다.");
+  }
+
+  async function handleAddEvent() {
+    if (!eventUrl.trim()) return;
+    setBusy(true);
+
+    const response = await fetch("/api/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: eventUrl.trim() }),
+    });
+    const data = await response.json();
+
+    if (!response.ok) {
+      setFeedback(data.error ?? "이벤트 등록에 실패했습니다.");
+      setBusy(false);
+      return;
+    }
+
+    const added = data.item as EventSummary;
+    setEventUrl("");
+    await loadEvents();
+    setSelectedOptionId(added.ticketOptions[0]?.id ?? "");
+    setTimeline((current) => [
+      {
+        time: "방금",
+        title: "이벤트 추가됨",
+        body: `${added.name} (${added.ticketOptions.length}개 옵션)을 모니터링 목록에 추가했습니다.`,
+      },
+      ...current,
+    ]);
+    setFeedback(`${added.name} 이벤트가 추가되었습니다.`);
+    setBusy(false);
+  }
+
+  async function handleRemoveWatcher(watcherId: string) {
+    setBusy(true);
+
+    const response = await fetch(`/api/watchers/${watcherId}`, { method: "DELETE" });
+
+    if (!response.ok) {
+      setFeedback("왓처 삭제에 실패했습니다.");
+      setBusy(false);
+      return;
+    }
+
+    await loadWatchers();
+    setFeedback("관심 티켓이 삭제되었습니다.");
+    setBusy(false);
   }
 
   const ticketOptions = events.flatMap((item) => item.ticketOptions);
@@ -334,10 +384,21 @@ export default function Home() {
                 <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" />
               </label>
               {mode === "register" ? (
-                <label className="field">
-                  이름
-                  <input value={name} onChange={(event) => setName(event.target.value)} type="text" />
-                </label>
+                <>
+                  <label className="field">
+                    이름
+                    <input value={name} onChange={(event) => setName(event.target.value)} type="text" />
+                  </label>
+                  <label className="field">
+                    휴대폰 번호 <span className="subtle">(카카오 알림톡 수신, 선택)</span>
+                    <input
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                      type="tel"
+                      placeholder="01012345678"
+                    />
+                  </label>
+                </>
               ) : null}
               <label className="field">
                 비밀번호
@@ -386,6 +447,38 @@ export default function Home() {
             </p>
           </div>
         </article>
+
+        <article className="card">
+          <div className="section-head">
+            <div>
+              <p className="eyebrow">Event setup</p>
+              <h3>새 대회 추가</h3>
+            </div>
+            <span className="chip">URL 탐색</span>
+          </div>
+          <div className="form-stack">
+            <label className="field">
+              HYROX 티켓 페이지 URL
+              <input
+                value={eventUrl}
+                onChange={(e) => setEventUrl(e.target.value)}
+                type="url"
+                placeholder="https://korea.hyrox.com/event/..."
+              />
+            </label>
+            <button
+              className="button button-primary button-block"
+              disabled={!sessionUser || !eventUrl.trim() || busy}
+              onClick={handleAddEvent}
+              type="button"
+            >
+              대회 탐색 및 추가
+            </button>
+            <p className="subtle">
+              HYROX 공식 이벤트 페이지 URL을 붙여넣으면 티켓 옵션을 자동으로 탐색해 등록합니다.
+            </p>
+          </div>
+        </article>
       </section>
 
       <section className="content-grid" id="dashboard">
@@ -409,7 +502,18 @@ export default function Home() {
                         <h4>{watcher.ticketOption.eventName}</h4>
                         <p>{watcher.ticketOption.displayLabel}</p>
                       </div>
-                      <span className={`status status-${meta.tone}`}>{meta.label}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span className={`status status-${meta.tone}`}>{meta.label}</span>
+                        <button
+                          className="button button-secondary"
+                          onClick={() => handleRemoveWatcher(watcher.id)}
+                          disabled={busy}
+                          type="button"
+                          style={{ padding: "4px 10px", fontSize: "12px" }}
+                        >
+                          삭제
+                        </button>
+                      </div>
                     </div>
                     <div className="meta-row">
                       <span className="meta-pill">마지막 확인 {formatKoreanDate(watcher.lastCheckedAt)}</span>
