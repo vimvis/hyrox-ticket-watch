@@ -7,7 +7,8 @@ import {
 } from "@/lib/data-store";
 import { scrapeHyroxTicketAvailability } from "@/lib/services/hyrox-scraper";
 import { queueTicketAvailableEmail } from "@/lib/services/email";
-import type { EventSummary, TicketStatus, WatcherWithOption } from "@/lib/types";
+import { sendKakaoAlimtalk } from "@/lib/services/kakao";
+import type { AppUser, EventSummary, TicketStatus, WatcherWithOption } from "@/lib/types";
 
 const NOTIFY_COOLDOWN_MS = 4 * 60 * 60 * 1000;
 
@@ -111,33 +112,58 @@ export async function runMonitorJob() {
           return { mode: "mock" as const, queued: false, provider: "mock-email" };
         }
 
-        const emailResult = await queueTicketAvailableEmail({
-          to: user.email,
-          subject: `[HYROX 알림] ${watcher.ticketOption.displayLabel} 구매 가능`,
+        const notifyInput = {
           eventName: watcher.ticketOption.eventName,
           ticketLabel: watcher.ticketOption.displayLabel,
           detectedAt: executedAt,
           purchaseUrl,
-        });
+        };
 
-        await createNotification({
-          userId: watcher.userId,
-          ticketWatcherId: watcher.id,
-          recipient: user.email,
-          subject: `[HYROX 알림] ${watcher.ticketOption.displayLabel} 구매 가능`,
-          payload: {
-            eventName: watcher.ticketOption.eventName,
-            ticketLabel: watcher.ticketOption.displayLabel,
-            detectedAt: executedAt,
-            purchaseUrl,
-            provider: emailResult.provider,
-          },
-          status: emailResult.queued ? "queued" : "failed",
-          sentAt: emailResult.queued ? executedAt : null,
-          errorMessage: "errorMessage" in emailResult ? (emailResult.errorMessage ?? null) : null,
-        });
+        const [emailResult, kakaoResult] = await Promise.all([
+          queueTicketAvailableEmail({
+            to: user.email,
+            subject: `[HYROX 알림] ${watcher.ticketOption.displayLabel} 구매 가능`,
+            ...notifyInput,
+          }),
+          (user as AppUser).phone
+            ? sendKakaoAlimtalk({ to: (user as AppUser).phone!, ...notifyInput })
+            : Promise.resolve(null),
+        ]);
 
-        if (emailResult.queued) {
+        await Promise.all([
+          createNotification({
+            userId: watcher.userId,
+            ticketWatcherId: watcher.id,
+            recipient: user.email,
+            subject: `[HYROX 알림] ${watcher.ticketOption.displayLabel} 구매 가능`,
+            payload: {
+              ...notifyInput,
+              channel: "email",
+              provider: emailResult.provider,
+            },
+            status: emailResult.queued ? "queued" : "failed",
+            sentAt: emailResult.queued ? executedAt : null,
+            errorMessage: "errorMessage" in emailResult ? (emailResult.errorMessage ?? null) : null,
+          }),
+          kakaoResult
+            ? createNotification({
+                userId: watcher.userId,
+                ticketWatcherId: watcher.id,
+                recipient: (user as AppUser).phone ?? "unknown",
+                subject: `[HYROX 알림 카카오] ${watcher.ticketOption.displayLabel} 구매 가능`,
+                payload: {
+                  ...notifyInput,
+                  channel: "kakao",
+                  provider: kakaoResult.provider,
+                },
+                status: kakaoResult.queued ? "queued" : "failed",
+                sentAt: kakaoResult.queued ? executedAt : null,
+                errorMessage: "errorMessage" in kakaoResult ? (kakaoResult.errorMessage ?? null) : null,
+              })
+            : Promise.resolve(null),
+        ]);
+
+        if (emailResult.queued || kakaoResult?.queued) {
           await updateWatcherStatus({
             watcherId: watcher.id,
             status: "available",

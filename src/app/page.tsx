@@ -79,6 +79,7 @@ export default function Home() {
   const [email, setEmail] = useState("member@ticketwatch.kr");
   const [password, setPassword] = useState("password123");
   const [name, setName] = useState("Demo Member");
+  const [phone, setPhone] = useState("");
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(null);
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [watchers, setWatchers] = useState<WatcherItem[]>([]);
@@ -135,6 +136,7 @@ export default function Home() {
             email,
             password,
             name,
+            phone: phone.replace(/[^0-9]/g, "") || undefined,
           };
 
     const response = await fetch(endpoint, {
@@ -332,10 +334,21 @@ export default function Home() {
                 <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" />
               </label>
               {mode === "register" ? (
-                <label className="field">
-                  이름
-                  <input value={name} onChange={(event) => setName(event.target.value)} type="text" />
-                </label>
+                <>
+                  <label className="field">
+                    이름
+                    <input value={name} onChange={(event) => setName(event.target.value)} type="text" />
+                  </label>
+                  <label className="field">
+                    휴대폰 번호 <span className="subtle">(카카오 알림톡 수신, 선택)</span>
+                    <input
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                      type="tel"
+                      placeholder="01012345678"
+                    />
+                  </label>
+                </>
               ) : null}
               <label className="field">
                 비밀번호

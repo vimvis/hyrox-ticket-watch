@@ -100,11 +100,13 @@ async function main() {
     update: {
       passwordHash,
       name: "Demo Member",
+      phone: "01012345678",
     },
     create: {
       email: "member@ticketwatch.kr",
       passwordHash,
       name: "Demo Member",
+      phone: "01012345678",
     },
   });
 

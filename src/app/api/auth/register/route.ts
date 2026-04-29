@@ -36,6 +36,7 @@ export async function POST(request: Request) {
   const result = await createUser({
     email: parsed.data.email,
     name: parsed.data.name,
+    phone: parsed.data.phone,
     passwordHash,
   });
   const user = result.user;

@@ -19,6 +19,7 @@ import { getPrismaClient } from "@/lib/prisma";
 type CreateUserInput = {
   email: string;
   name?: string;
+  phone?: string;
   passwordHash: string;
 };
 
@@ -291,6 +292,7 @@ export async function createUser(input: CreateUserInput) {
     data: {
       email: input.email,
       name: input.name,
+      phone: input.phone,
       passwordHash: input.passwordHash,
     },
   });
@@ -301,6 +303,7 @@ export async function createUser(input: CreateUserInput) {
       id: user.id,
       email: user.email,
       name: user.name,
+      phone: (user as { phone?: string | null }).phone ?? null,
       createdAt: user.createdAt.toISOString(),
     },
   };
@@ -329,6 +332,7 @@ export async function findUserByEmail(email: string) {
     id: user.id,
     email: user.email,
     name: user.name,
+    phone: (user as { phone?: string | null }).phone ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -356,6 +360,7 @@ export async function findUserById(userId: string) {
     id: user.id,
     email: user.email,
     name: user.name,
+    phone: (user as { phone?: string | null }).phone ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }

@@ -11,6 +11,7 @@ const users: AppUser[] = [
     id: "user-demo",
     email: "member@ticketwatch.kr",
     name: "Demo Member",
+    phone: "01012345678",
     createdAt: new Date("2026-03-19T00:00:00.000Z").toISOString(),
   },
 ];
@@ -94,11 +95,12 @@ export function addWatcher(input: { userId: string; ticketOptionId: string }) {
   return watcher;
 }
 
-export function createUser(input: { email: string; name?: string; passwordHash: string }) {
+export function createUser(input: { email: string; name?: string; phone?: string; passwordHash: string }) {
   const user: AppUser = {
     id: randomUUID(),
     email: input.email,
     name: input.name ?? null,
+    phone: input.phone ?? null,
     createdAt: new Date().toISOString(),
   };
 
