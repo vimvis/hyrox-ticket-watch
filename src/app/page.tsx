@@ -95,8 +95,9 @@ export default function Home() {
     setSelectedOptionId((current) => current || nextEvents[0]?.ticketOptions[0]?.id || "");
   });
 
-  async function loadWatchers(userId: string) {
-    const response = await fetch(`/api/watchers?userId=${userId}`, { cache: "no-store" });
+  async function loadWatchers() {
+    const response = await fetch("/api/watchers", { cache: "no-store" });
+    if (!response.ok) return;
     const data = await response.json();
     setWatchers(data.items as WatcherItem[]);
   }
@@ -112,7 +113,7 @@ export default function Home() {
 
     const data = await response.json();
     setSessionUser(data.user);
-    await loadWatchers(data.user.id);
+    await loadWatchers();
   });
 
   useEffect(() => {
@@ -150,7 +151,7 @@ export default function Home() {
     }
 
     setSessionUser(data.user);
-    await loadWatchers(data.user.id);
+    await loadWatchers();
     setTimeline((current) => [
       {
         time: "방금",
@@ -173,10 +174,7 @@ export default function Home() {
     const response = await fetch("/api/watchers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        userId: sessionUser.id,
-        ticketOptionId: selectedOptionId,
-      }),
+      body: JSON.stringify({ ticketOptionId: selectedOptionId }),
     });
     const data = await response.json();
 
@@ -186,7 +184,7 @@ export default function Home() {
       return;
     }
 
-    await loadWatchers(sessionUser.id);
+    await loadWatchers();
 
     const pickedOption = events
       .flatMap((item) => item.ticketOptions)
@@ -220,7 +218,7 @@ export default function Home() {
     setFeedback("모니터링 테스트를 실행했습니다.");
 
     if (sessionUser) {
-      await loadWatchers(sessionUser.id);
+      await loadWatchers();
     }
 
     setBusy(false);

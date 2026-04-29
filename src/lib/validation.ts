@@ -12,6 +12,5 @@ export const loginSchema = z.object({
 });
 
 export const createWatcherSchema = z.object({
-  userId: z.string().trim().min(1),
   ticketOptionId: z.string().trim().min(1),
 });

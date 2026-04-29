@@ -1,52 +1,85 @@
 import {
   createNotification,
   findUserById,
+  getAllActiveWatchers,
   getEvents,
-  getWatchers,
   updateWatcherStatus,
 } from "@/lib/data-store";
 import { scrapeHyroxTicketAvailability } from "@/lib/services/hyrox-scraper";
 import { queueTicketAvailableEmail } from "@/lib/services/email";
+import type { EventSummary, TicketStatus, WatcherWithOption } from "@/lib/types";
 
-export async function runMonitorJob(userId = "user-demo") {
-  const watcherResult = await getWatchers(userId);
-  const eventResult = await getEvents();
-  const watchers = watcherResult.items;
-  const options = watchers.map((watcher) => watcher.ticketOption);
-  const primaryEvent = eventResult.items[0];
+const NOTIFY_COOLDOWN_MS = 4 * 60 * 60 * 1000;
 
-  const scrapeResult = primaryEvent
-    ? await scrapeHyroxTicketAvailability(primaryEvent.ticketUrl, options)
-    : {
-        mode: "mock" as const,
-        pageUrl: "",
-        observations: [],
-      };
+function shouldSendNotification(watcher: WatcherWithOption, effectiveStatus: TicketStatus) {
+  if (effectiveStatus !== "available") return false;
+  if (watcher.lastKnownStatus === "available") return false;
+  if (!watcher.lastNotifiedAt) return true;
+  return Date.now() - new Date(watcher.lastNotifiedAt).getTime() > NOTIFY_COOLDOWN_MS;
+}
 
-  const observationMap = new Map(
-    scrapeResult.observations.map((observation) => [observation.ticketOptionId, observation]),
+export async function runMonitorJob() {
+  const [watcherResult, eventResult] = await Promise.all([
+    getAllActiveWatchers(),
+    getEvents(),
+  ]);
+
+  const watchers: WatcherWithOption[] = watcherResult.items;
+  const eventMap = new Map<string, EventSummary>(
+    eventResult.items.map((e: EventSummary) => [e.id, e]),
   );
+
+  const watchersByEvent = new Map<string, WatcherWithOption[]>();
+  for (const watcher of watchers) {
+    const eventId = watcher.ticketOption.eventId;
+    const list = watchersByEvent.get(eventId) ?? [];
+    list.push(watcher);
+    watchersByEvent.set(eventId, list);
+  }
+
   const executedAt = new Date().toISOString();
+  const observationMap = new Map<string, { status: TicketStatus }>();
+  let scrapeMode: "fetch" | "playwright" | "mock" = "mock";
+  let scrapeUrl = "";
 
-  const evaluatedWatchers = watchers.map((watcher) => {
-    const observation = observationMap.get(watcher.ticketOptionId);
-    const effectiveStatus =
-      observation && observation.status !== "unknown" ? observation.status : watcher.lastKnownStatus;
-    const shouldNotify = effectiveStatus === "available" && watcher.lastKnownStatus !== "available";
+  for (const [eventId, eventWatchers] of watchersByEvent) {
+    const event = eventMap.get(eventId);
+    const ticketUrl =
+      event?.ticketUrl ??
+      eventWatchers[0]?.ticketOption.sourceSelector?.url ??
+      "";
 
-    return {
-      watcher,
-      observation,
-      effectiveStatus,
-      shouldNotify,
-    };
+    if (!ticketUrl) continue;
+
+    const options = eventWatchers.map((w) => w.ticketOption);
+
+    const scrapeResult = await scrapeHyroxTicketAvailability(ticketUrl, options).catch(() => ({
+      mode: "mock" as const,
+      pageUrl: ticketUrl,
+      observations: options.map((o) => ({
+        ticketOptionId: o.id,
+        status: "unknown" as const,
+        method: "mock" as const,
+        signal: "scrape-error",
+      })),
+    }));
+
+    for (const obs of scrapeResult.observations) {
+      observationMap.set(obs.ticketOptionId, { status: obs.status });
+    }
+    scrapeMode = scrapeResult.mode;
+    scrapeUrl = scrapeResult.pageUrl;
+  }
+
+  const evaluated = watchers.map((watcher: WatcherWithOption) => {
+    const obs = observationMap.get(watcher.ticketOptionId);
+    const effectiveStatus: TicketStatus =
+      obs && obs.status !== "unknown" ? obs.status : watcher.lastKnownStatus;
+    return { watcher, effectiveStatus, notify: shouldSendNotification(watcher, effectiveStatus) };
   });
 
-  const availableWatchers = evaluatedWatchers.filter((item) => item.effectiveStatus === "available");
-  const soldOutWatchers = evaluatedWatchers.filter((item) => item.effectiveStatus === "sold_out");
-
   await Promise.all(
-    evaluatedWatchers.map(({ watcher, effectiveStatus }) =>
+    evaluated.map(({ watcher, effectiveStatus }: { watcher: WatcherWithOption; effectiveStatus: TicketStatus }) =>
       updateWatcherStatus({
         watcherId: watcher.id,
         status: effectiveStatus,
@@ -55,11 +88,15 @@ export async function runMonitorJob(userId = "user-demo") {
     ),
   );
 
+  const primaryEvent: EventSummary | undefined = eventResult.items[0];
+
   const notifications = await Promise.all(
-    evaluatedWatchers
-      .filter((item) => item.shouldNotify)
-      .map(async ({ watcher }) => {
+    evaluated
+      .filter((item: { notify: boolean }) => item.notify)
+      .map(async ({ watcher }: { watcher: WatcherWithOption }) => {
         const user = await findUserById(watcher.userId);
+        const purchaseUrl =
+          watcher.ticketOption.sourceSelector?.url ?? primaryEvent?.ticketUrl ?? "";
 
         if (!user) {
           await createNotification({
@@ -67,22 +104,11 @@ export async function runMonitorJob(userId = "user-demo") {
             ticketWatcherId: watcher.id,
             recipient: "unknown-user",
             subject: `[HYROX 알림] ${watcher.ticketOption.displayLabel} 구매 가능`,
-            payload: {
-              eventName: watcher.ticketOption.eventName,
-              ticketLabel: watcher.ticketOption.displayLabel,
-              detectedAt: executedAt,
-              purchaseUrl: watcher.ticketOption.sourceSelector?.url ?? primaryEvent?.ticketUrl ?? "",
-            },
+            payload: null,
             status: "failed",
             errorMessage: "user-not-found",
           });
-
-          return {
-            mode: "mock" as const,
-            queued: false,
-            provider: "mock-email",
-            errorMessage: "user-not-found",
-          };
+          return { mode: "mock" as const, queued: false, provider: "mock-email" };
         }
 
         const emailResult = await queueTicketAvailableEmail({
@@ -91,7 +117,7 @@ export async function runMonitorJob(userId = "user-demo") {
           eventName: watcher.ticketOption.eventName,
           ticketLabel: watcher.ticketOption.displayLabel,
           detectedAt: executedAt,
-          purchaseUrl: watcher.ticketOption.sourceSelector?.url ?? primaryEvent?.ticketUrl ?? "",
+          purchaseUrl,
         });
 
         await createNotification({
@@ -103,7 +129,7 @@ export async function runMonitorJob(userId = "user-demo") {
             eventName: watcher.ticketOption.eventName,
             ticketLabel: watcher.ticketOption.displayLabel,
             detectedAt: executedAt,
-            purchaseUrl: watcher.ticketOption.sourceSelector?.url ?? primaryEvent?.ticketUrl ?? "",
+            purchaseUrl,
             provider: emailResult.provider,
           },
           status: emailResult.queued ? "queued" : "failed",
@@ -124,18 +150,20 @@ export async function runMonitorJob(userId = "user-demo") {
       }),
   );
 
+  const availableCount = evaluated.filter((i: { effectiveStatus: TicketStatus }) => i.effectiveStatus === "available").length;
+  const soldOutCount = evaluated.filter((i: { effectiveStatus: TicketStatus }) => i.effectiveStatus === "sold_out").length;
+
   return {
     mode: watcherResult.mode,
     runId: crypto.randomUUID(),
     status: "success" as const,
     checkedOptionsCount: watchers.length,
-    availableCount: availableWatchers.length,
-    soldOutCount: soldOutWatchers.length,
-    notificationsQueued: notifications.filter((item) => item.queued).length,
+    availableCount,
+    soldOutCount,
+    notificationsQueued: notifications.filter((n) => n.queued).length,
     notificationMode: notifications[0]?.mode ?? "mock",
-    scrapeMode: scrapeResult.mode,
-    scrapeUrl: scrapeResult.pageUrl,
-    observations: scrapeResult.observations,
+    scrapeMode,
+    scrapeUrl,
     executedAt,
   };
 }

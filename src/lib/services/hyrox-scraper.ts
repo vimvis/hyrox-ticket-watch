@@ -207,7 +207,7 @@ async function clickIfPresent(page: Page, role: "button" | "link", label: string
   }
 
   await locator.first().click().catch(() => null);
-  await page.waitForTimeout(2000);
+  await page.waitForLoadState("networkidle").catch(() => null);
   return true;
 }
 
@@ -222,10 +222,9 @@ async function inspectPreciseCheckoutStatus(
     const page = await browser.newPage();
 
     await page.goto(checkoutUrl, {
-      waitUntil: "domcontentloaded",
+      waitUntil: "networkidle",
       timeout: getHyroxMonitorTimeoutMs(),
     });
-    await page.waitForTimeout(4000);
 
     const acceptAllButton = page.getByRole("button", { name: /accept all/i });
     if (await acceptAllButton.count()) {

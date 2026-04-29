@@ -63,6 +63,13 @@ export function getWatchers(userId?: string): WatcherWithOption[] {
     }));
 }
 
+export function getAllActiveWatchers(): WatcherWithOption[] {
+  return watchers.map((watcher) => ({
+    ...watcher,
+    ticketOption: ticketOptions.find((option) => option.id === watcher.ticketOptionId)!,
+  }));
+}
+
 export function addWatcher(input: { userId: string; ticketOptionId: string }) {
   const exists = watchers.find(
     (watcher) =>

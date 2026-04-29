@@ -8,6 +8,7 @@ import {
   createUser as createMockUser,
   findUserByEmail as findMockUserByEmail,
   findUserById as findMockUserById,
+  getAllActiveWatchers as getAllMockActiveWatchers,
   getEvents as getMockEvents,
   getStoredPasswordHash as getMockStoredPasswordHash,
   getWatchers as getMockWatchers,
@@ -149,6 +150,39 @@ export async function getEvents() {
   return {
     mode: "database" as const,
     items: records.map(mapEventRecord),
+  };
+}
+
+export async function getAllActiveWatchers() {
+  if (!hasDatabaseUrl()) {
+    return {
+      mode: "mock" as const,
+      items: getAllMockActiveWatchers(),
+    };
+  }
+
+  const prisma = getPrismaClient();
+
+  if (!prisma) {
+    return {
+      mode: "mock" as const,
+      items: getAllMockActiveWatchers(),
+    };
+  }
+
+  const records = await prisma.ticketWatcher.findMany({
+    where: { isActive: true },
+    include: {
+      ticketOption: {
+        include: { event: true },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return {
+    mode: "database" as const,
+    items: records.map(mapWatcherRecord),
   };
 }
 
